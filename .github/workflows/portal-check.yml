@@ -2,7 +2,7 @@ name: Portal-Überwachung
 
 on:
   schedule:
-    - cron: "*/15 * * * *"     # alle 15 Minuten (GitHub startet manchmal einige Minuten später)
+    - cron: "*/17 * * * *"     # alle 17 Minuten (GitHub startet manchmal einige Minuten später)
   workflow_dispatch:            # erlaubt den manuellen Start über "Run workflow"
     inputs:
       testmail:
