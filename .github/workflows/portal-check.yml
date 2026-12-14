@@ -1,0 +1,74 @@
+name: Portal-Überwachung
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"     # alle 15 Minuten (GitHub startet manchmal einige Minuten später)
+  workflow_dispatch:            # erlaubt den manuellen Start über "Run workflow"
+    inputs:
+      testmail:
+        description: "Nur eine Test-Mail senden (true/false)"
+        default: "false"
+
+permissions:
+  contents: write               # nur für den Aktivitäts-Commit (siehe letzter Schritt)
+
+concurrency:
+  group: portal-check
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Playwright installieren
+        run: |
+          pip install playwright==1.49.1
+          python -m playwright install --with-deps chromium
+
+      - name: Letzten Status laden
+        uses: actions/cache/restore@v4
+        with:
+          path: status
+          key: portal-status-${{ github.run_id }}
+          restore-keys: portal-status-
+
+      - name: Portal prüfen
+        env:
+          PORTAL_URL: ${{ secrets.PORTAL_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          TESTMAIL: ${{ github.event.inputs.testmail }}
+        run: python check_portal.py
+
+      - name: Status speichern
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: status
+          key: portal-status-${{ github.run_id }}
+
+      # GitHub schaltet zeitgesteuerte Abläufe in öffentlichen Repositories nach
+      # 60 Tagen ohne Aktivität ab. Dieser Schritt erzeugt deshalb alle 50 Tage
+      # einen leeren Commit, damit die Überwachung dauerhaft weiterläuft.
+      - name: Repository aktiv halten
+        if: github.event_name == 'schedule'
+        run: |
+          letzter=$(git log -1 --format=%ct)
+          jetzt=$(date +%s)
+          if [ $(( (jetzt - letzter) / 86400 )) -ge 50 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Aktivität erhalten (automatisch)"
+            git push
+          fi
